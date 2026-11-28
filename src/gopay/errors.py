@@ -73,6 +73,12 @@ class ServiceIndisponible(GoPayError):
     status, code, titre = 503, "service-indisponible", "Service indisponible"
 
 
+class FichierTropVolumineux(GoPayError):
+    """413 : le fichier envoyé dépasse la taille maximale (TD5, OWASP API4)."""
+
+    status, code, titre = 413, "fichier-trop-volumineux", "Fichier trop volumineux"
+
+
 class LoginDejaUtilise(GoPayError):
     """409 : un compte existe déjà avec ce login (TD4)."""
 

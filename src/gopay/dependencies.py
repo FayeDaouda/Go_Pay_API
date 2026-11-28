@@ -11,6 +11,7 @@ from gopay.change import ClientChange
 from gopay.errors import AccesRefuse, NonAuthentifie, ServiceIndisponible
 from gopay.fraude.client import ClientFraude
 from gopay.idempotence import StockIdempotence
+from gopay.jobs import StockJobs
 from gopay.ml import ModeleFraude
 from gopay.models import Utilisateur, Wallet
 from gopay.repository import MemoireRepository
@@ -23,6 +24,7 @@ _idempotence = StockIdempotence()
 _change = ClientChange(os.environ.get("GOPAY_CHANGE_URL", "http://127.0.0.1:8001"))
 _antifraude = ClientFraude(os.environ.get("GOPAY_FRAUDE_ADRESSE", "localhost:50051"))
 _envoyeur = EnvoyeurWebhooks()
+_jobs = StockJobs()  # TD5
 
 if os.environ.get("GOPAY_MDP_DEMO"):  # TD4 : comptes de démonstration, seulement si la variable existe
     creer_comptes_demo(_repo, os.environ["GOPAY_MDP_DEMO"])
@@ -130,3 +132,11 @@ def get_modele(request: Request) -> ModeleFraude:
 
 
 Modele = Annotated[ModeleFraude, Depends(get_modele)]
+
+
+def get_jobs() -> StockJobs:
+    """Le stock des traitements par lots ; remplacé par un stock neuf dans les tests."""
+    return _jobs
+
+
+Jobs = Annotated[StockJobs, Depends(get_jobs)]

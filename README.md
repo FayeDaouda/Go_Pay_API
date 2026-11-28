@@ -1,6 +1,6 @@
 # Go Pay API
 
-API de transfert d'argent du wallet vers le cash, réalisée pendant les TD1 à TD4 du module
+API de transfert d'argent du wallet vers le cash, réalisée pendant les TD1 à TD5 du module
 « Développement moderne avec Python (API) », Master 2 DATA-IA, ISM Dakar.
 
 | Tag   | Contenu |
@@ -9,6 +9,7 @@ API de transfert d'argent du wallet vers le cash, réalisée pendant les TD1 à 
 | `td2` | Idempotence, verrou par wallet, client de change résilient (délais, nouvelles tentatives, Retry-After), transferts de la diaspora, filtres de l'historique |
 | `td3` | GraphQL avec DataLoader, service anti-fraude FraudCheck en gRPC, alertes WebSocket, suivi SSE, webhooks signés vers les marchands |
 | `td4` | Connexion avec jetons JWT (access et refresh), rôles agent, analyste et admin, faille BOLA démontrée puis corrigée, limitation à 5 connexions par minute ; interface web avec écran de connexion |
+| `td5` | Modèle de scoring de fraude appris sur les données (`entrainer.py`), chargé au démarrage, servi par `POST /v1/predict` avec explication SHAP, prédiction par lots avec suivi de job, sondes `/health` et `/ready` |
 
 ## Installation
 
@@ -57,6 +58,37 @@ L'access token vit 15 minutes, le refresh token 7 jours. `POST /auth/refresh` é
 une seule fois : s'il revient, tous les jetons du compte sont révoqués (détection de vol).
 `POST /auth/logout` révoque l'access token.
 
+## Scoring de fraude (TD5)
+
+Les règles fixes (« bloquer au-dessus de 50 000 FCFA ») bloquent surtout des familles honnêtes pendant les fêtes :
+à la Tabaski, le montant médian passe de 9 900 à 25 500 FCFA alors que le taux de fraude reste autour de 2 à 3 %.
+Le modèle connaît la période et apprend qu'un gros montant y est normal.
+
+```bash
+uv run python entrainer.py   # produit modeles/fraude-1.0.0/ (modèle et métadonnées, déjà commités)
+```
+
+L'entraînement se fait sur les mois 1 à 9 et l'évaluation sur les mois 10 à 12 de `data/transactions_fetes.csv`
+(20 000 transferts fictifs, 2,4 % de fraudes) :
+
+| | PR-AUC | Précision au seuil | Rappel au seuil |
+|---|---|---|---|
+| Modèle (HistGradientBoosting, seuil 0,8) | 0,525 | 0,89 | 0,06 |
+| Règle « montant ≥ 50 000 FCFA » | 0,039 | 0,09 | 0,22 |
+| Hasard | 0,026 | | |
+
+| Route | Rôles | Rôle |
+|-------|-------|------|
+| `POST /v1/predict` | agent, admin | score, décision (`bloquer` ou `accepter`) et les 3 variables qui ont le plus pesé (SHAP) |
+| `POST /v1/predict/batch` | analyste, admin | un CSV (5 Mo et 100 000 lignes au plus), validé tout de suite, réponse 202 avec un `job_id` |
+| `GET /jobs/{id}` et `/jobs/{id}/resultat` | propriétaire du job, admin | progression du job, puis le CSV des scores ; 404 pour le job d'un autre analyste |
+| `GET /health` | public | le processus est vivant |
+| `GET /ready` | public | 503 tant que le modèle n'est pas chargé |
+
+Si le dossier du modèle manque, l'API démarre quand même (les transferts continuent), mais `/ready` et les routes
+de prédiction répondent 503. Le dossier se change avec la variable `GOPAY_MODELE`. Le seuil vient de
+`metadonnees.json`, pas du code. Le notebook `notebooks/exploration_fraude.ipynb` (Google Colab) explore les données.
+
 ## Interface web
 
 Une fois l'API lancée, l'interface s'ouvre sur http://127.0.0.1:8000 (redirection vers `/app/`).
@@ -90,8 +122,8 @@ Les transferts et les paiements exigent aussi les en-têtes `X-Wallet-Id` et `Id
 ```bash
 uv run ruff format .
 uv run ruff check .
-uv run mypy src attaque_bola.py agent_demo.py charge.py
-uv run pytest          # 52 tests
+uv run mypy src entrainer.py attaque_bola.py agent_demo.py charge.py
+uv run pytest          # 67 tests
 ```
 
 Scripts de démonstration (l'API et, selon le cas, les autres services doivent tourner) :
@@ -126,11 +158,18 @@ src/gopay/
   temps_reel.py     WebSocket des agents et suivi SSE
   webhooks.py       signature HMAC et envoi des webhooks
   qr_retrait.py     le QR code de retrait (SVG, avec segno)
+  ml.py             le modèle de fraude en service : chargement, score, explication SHAP
+  jobs.py           les traitements par lots et leur suivi
   fraude/           client et serveur FraudCheck (gRPC) ; fraud_pb2* est généré
-  routers/          les routes REST, dont auth.py (connexion, comptes)
+  routers/          les routes REST, dont auth.py (connexion, comptes) et predictions.py (TD5)
+entrainer.py                      entraîne et enregistre le modèle de fraude (TD5)
+data/transactions_fetes.csv       le jeu de données du TD5
+modeles/fraude-1.0.0/             le modèle versionné et ses métadonnées
+notebooks/                        l'exploration des données (Google Colab)
 protos/gopay/fraude/fraud.proto   le contrat gRPC
 tests/test_api.py                 les tests des TD1 à TD3 (avec un admin de test)
 tests/test_securite.py            les tests du TD4, avec de vrais jetons
+tests/test_ml.py                  les tests du TD5, avec le vrai modèle chargé par lifespan
 ```
 
 Pour régénérer le code gRPC après une modification du contrat :
@@ -168,4 +207,7 @@ contient les trois TD et passe 32 tests. L'interface web et le QR code ont été
 Le TD4 suit l'ordre de l'audit : authentification et rôles, puis un commit « rouge » qui démontre la
 faille BOLA (tests qui échouent), puis sa correction, puis la limitation de débit. Le tag `td4` contient
 aussi l'interface web adaptée à la connexion, et la route `GET /v1/wallets` (les wallets de l'agent
-connecté) dont elle a besoin. 52 tests : 35 des TD1 à TD3 et de l'interface, 17 de sécurité.
+connecté) dont elle a besoin.
+
+Le TD5 compte 67 tests : 35 des TD1 à TD3 et de l'interface, 17 de sécurité, 15 du modèle (les 13 du TD,
+l'exercice « un analyste ne lit pas le job d'un autre » et un test du refus d'un fichier de plus de 5 Mo).

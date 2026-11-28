@@ -249,3 +249,13 @@ class PredictionOut(BaseModel):
     seuil: float
     model_version: str
     contributions: list[Contribution]
+
+
+class JobOut(BaseModel):
+    job_id: str
+    statut: Literal["pending", "running", "done", "failed"]
+    lignes: int
+    traitees: int
+    progression: float
+    erreur: str | None = None
+    resultat_url: str | None = None
