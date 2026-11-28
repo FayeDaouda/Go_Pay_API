@@ -3,6 +3,7 @@
 Lancement (l'API doit tourner sur le port 8000) : uv run python charge.py
 """
 
+import os
 import random
 import uuid
 from collections import Counter
@@ -10,8 +11,11 @@ from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
-API = "http://127.0.0.1:8000"
+API = os.environ.get("GOPAY_API", "http://127.0.0.1:8000")
 http = httpx.Client(base_url=API, timeout=10)
+# TD4 : l'API exige un jeton. On se connecte comme l'agente Awa, et le client l'envoie à chaque requête.
+_jetons = http.post("/auth/token", data={"username": "awa", "password": os.environ["GOPAY_MDP_DEMO"]})
+http.headers["Authorization"] = f"Bearer {_jetons.raise_for_status().json()['access_token']}"
 
 
 def nouveau_wallet(nom: str) -> int:

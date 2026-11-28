@@ -8,6 +8,8 @@ from typing import Any
 
 import jwt
 from pwdlib import PasswordHash
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 
 from gopay.errors import NonAuthentifie
 from gopay.models import Utilisateur
@@ -22,6 +24,9 @@ DUREE_ACCESS = timedelta(minutes=15)
 DUREE_REFRESH = timedelta(days=7)
 
 hacheur = PasswordHash.recommended()  # Argon2id
+# Limitation de débit, par adresse IP : avant la connexion, on ne sait pas encore qui appelle.
+# headers_enabled=True ajoute X-RateLimit-Limit, X-RateLimit-Remaining et, au-delà, Retry-After.
+limiteur = Limiter(key_func=get_remote_address, headers_enabled=True)
 
 # Une empreinte calculée une fois : on la vérifie quand le login n'existe pas,
 # pour que la réponse prenne le même temps qu'avec un mauvais mot de passe.

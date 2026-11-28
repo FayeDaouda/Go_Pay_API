@@ -2,13 +2,15 @@
 
 from pathlib import Path
 
-from fastapi import FastAPI
-from fastapi.responses import RedirectResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
+from slowapi.errors import RateLimitExceeded
 
-from gopay.errors import installer_gestionnaires
+from gopay.errors import TropDeRequetes, installer_gestionnaires, probleme
 from gopay.graphql_api import graphql_router
 from gopay.routers import auth, marchands, operations, wallets
+from gopay.securite import limiteur
 from gopay.temps_reel import router as temps_reel_router
 
 app = FastAPI(
@@ -18,6 +20,17 @@ app = FastAPI(
 )
 
 installer_gestionnaires(app)
+app.state.limiter = limiteur  # TD4 : slowapi cherche le limiteur ici
+
+
+@app.exception_handler(RateLimitExceeded)
+async def trop_de_requetes(request: Request, exc: RateLimitExceeded) -> Response:
+    """429 au format Problem Details, avec Retry-After et les en-têtes X-RateLimit-*."""
+    e = TropDeRequetes(f"Limite dépassée : {exc.detail}. Réessayez plus tard.")
+    reponse = probleme(request, e.status, e.code, e.titre, e.detail)
+    return limiteur._inject_headers(reponse, request.state.view_rate_limit)
+
+
 app.include_router(auth.router)
 app.include_router(wallets.router)
 app.include_router(operations.router)

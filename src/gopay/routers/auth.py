@@ -2,21 +2,24 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.security import OAuth2PasswordRequestForm
 
 from gopay.dependencies import Admin, JetonCourant, get_repository
 from gopay.errors import LoginDejaUtilise, RessourceIntrouvable
 from gopay.repository import MemoireRepository
 from gopay.schemas import JetonsOut, RefreshIn, UtilisateurIn, UtilisateurOut
-from gopay.securite import authentifier, emettre_paire, hacher, renouveler, revoquer_access
+from gopay.securite import authentifier, emettre_paire, hacher, limiteur, renouveler, revoquer_access
 
 router = APIRouter(tags=["Authentification"])
 Repo = Annotated[MemoireRepository, Depends(get_repository)]
 
 
 @router.post("/auth/token")
+@limiteur.limit("5/minute")
 def se_connecter(
+    request: Request,  # exigé par slowapi pour connaître l'adresse du client
+    response: Response,  # exigé par slowapi pour ajouter les en-têtes X-RateLimit-*
     formulaire: Annotated[OAuth2PasswordRequestForm, Depends()],
     repo: Repo,
 ) -> JetonsOut:
