@@ -22,12 +22,13 @@ def ouvrir_wallet(data: WalletIn, service: Service, utilisateur: AgentOuAdmin) -
 @router.get("/{wallet_id}")
 def lire_wallet(wallet_id: int, service: Service, utilisateur: AgentOuAdmin) -> WalletOut:
     """Le wallet et son solde."""
-    return WalletOut.model_validate(service.lire_wallet(wallet_id))
+    return WalletOut.model_validate(service.lire_wallet_pour(utilisateur, wallet_id))
 
 
 @router.post("/{wallet_id}/depots", status_code=201)
 def deposer(wallet_id: int, data: DepotIn, service: Service, utilisateur: AgentOuAdmin) -> TransactionOut:
     """Dépose de l'argent sur le wallet."""
+    service.lire_wallet_pour(utilisateur, wallet_id)  # 404 si le wallet n'est pas à cet agent
     return TransactionOut.model_validate(service.deposer(wallet_id, data.montant))
 
 
@@ -43,5 +44,6 @@ def historique(
     au: date | None = None,
 ) -> PageTransactions:
     """L'historique paginé, filtrable par type et par dates."""
+    service.lire_wallet_pour(utilisateur, wallet_id)  # 404 si le wallet n'est pas à cet agent
     items, suivant = service.historique(wallet_id, cursor, limit, type, du, au)
     return PageTransactions(items=[TransactionOut.model_validate(t) for t in items], next_cursor=suivant)

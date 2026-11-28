@@ -4,6 +4,7 @@ from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from gopay.dependencies import get_antifraude, get_idempotence, get_repository
 from gopay.idempotence import StockIdempotence
@@ -74,3 +75,12 @@ def test_bola_transfert_depuis_le_wallet_d_un_autre(client: TestClient) -> None:
     entetes = {**bearer(client, "moussa"), "X-Wallet-Id": str(wallet_awa), "Idempotency-Key": "cle-bola-0001"}
     r = client.post("/v1/transferts", json={"beneficiaire_tel": TEL_MODOU, "montant": 5000}, headers=entetes)
     assert r.status_code == 404
+
+
+def test_bola_canal_websocket_d_un_autre_agent(client: TestClient, repo: MemoireRepository) -> None:
+    jeton_moussa = connexion(client, "moussa")["access_token"]
+    id_awa = repo.utilisateurs["awa"].id
+    with pytest.raises(WebSocketDisconnect) as erreur:
+        with client.websocket_connect(f"/ws/agents/{id_awa}?token={jeton_moussa}") as ws:
+            ws.receive_json()
+    assert erreur.value.code == 1008

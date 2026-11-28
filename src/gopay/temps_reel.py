@@ -5,12 +5,13 @@ import json
 from collections.abc import AsyncIterator
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import StreamingResponse
 
 from gopay.dependencies import AgentOuAdmin, get_repository
-from gopay.errors import RessourceIntrouvable
+from gopay.errors import GoPayError, RessourceIntrouvable
 from gopay.repository import MemoireRepository
+from gopay.securite import decoder
 
 router = APIRouter(tags=["Temps réel"])
 
@@ -41,8 +42,23 @@ agents = GestionnaireAgents()
 
 
 @router.websocket("/ws/agents/{agent_id}")
-async def canal_agent(ws: WebSocket, agent_id: int) -> None:
+async def canal_agent(
+    ws: WebSocket,
+    agent_id: int,
+    repo: Annotated[MemoireRepository, Depends(get_repository)],
+    token: Annotated[str, Query()] = "",
+) -> None:
     """Le canal WebSocket d'un agent : il reste ouvert et reçoit les alertes."""
+    # TD4 : un navigateur ne peut pas ajouter d'en-tête Authorization à un WebSocket :
+    # le jeton arrive dans l'URL (?token=...). On vérifie AVANT d'accepter la connexion.
+    try:
+        utilisateur, _ = decoder(repo, token, "access")
+    except GoPayError:
+        await ws.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+    if utilisateur.role != "agent" or utilisateur.id != agent_id:  # BOLA : seulement son propre canal
+        await ws.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
     await agents.connecter(agent_id, ws)
     try:
         while True:
@@ -71,6 +87,11 @@ async def suivre(
     transfert_id: int, repo: Annotated[MemoireRepository, Depends(get_repository)], utilisateur: AgentOuAdmin
 ) -> StreamingResponse:
     """Suivi d'un transfert en direct (SSE), jusqu'au retrait."""
-    if transfert_id not in repo.transferts:
+    transfert = repo.transferts.get(transfert_id)
+    # TD4 : un agent ne suit que les transferts envoyés depuis l'un de ses wallets
+    autorise = transfert is not None and (
+        utilisateur.role == "admin" or repo.wallet_de(utilisateur.id, transfert.expediteur_id) is not None
+    )
+    if not autorise:
         raise RessourceIntrouvable(f"Aucun transfert avec l'identifiant {transfert_id}.")
     return StreamingResponse(evenements(repo, transfert_id), media_type="text/event-stream")

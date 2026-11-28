@@ -15,7 +15,7 @@ from gopay.errors import (
     TelephoneDejaUtilise,
 )
 from gopay.fraude.client import Verdict
-from gopay.models import Transaction, Transfert, Wallet
+from gopay.models import Transaction, Transfert, Utilisateur, Wallet
 from gopay.repository import MemoireRepository
 
 TAUX_FRAIS = Decimal("0.01")  # R2 : 1 %
@@ -61,6 +61,15 @@ class GoPayService:
     def lire_wallet(self, wallet_id: int) -> Wallet:
         """Le wallet demandé, ou une erreur 404."""
         wallet = self.repo.wallet(wallet_id)
+        if wallet is None:
+            raise RessourceIntrouvable(f"Aucun wallet avec l'identifiant {wallet_id}.")
+        return wallet
+
+    def lire_wallet_pour(self, utilisateur: Utilisateur, wallet_id: int) -> Wallet:
+        """TD4 : un admin lit tout ; un agent ne lit que ses wallets. Sinon 404, comme un wallet inexistant."""
+        if utilisateur.role == "admin":
+            return self.lire_wallet(wallet_id)
+        wallet = self.repo.wallet_de(utilisateur.id, wallet_id)
         if wallet is None:
             raise RessourceIntrouvable(f"Aucun wallet avec l'identifiant {wallet_id}.")
         return wallet
