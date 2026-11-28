@@ -17,6 +17,7 @@ from sklearn.preprocessing import OneHotEncoder
 
 VERSION = "1.0.0"
 SEUIL = 0.8  # règle R12 : un score supérieur ou égal bloque le transfert
+SEUIL_CONFIRMATION = 0.3  # bonus : entre 0,3 et 0,8, on demande une confirmation par SMS au lieu de bloquer
 CATEGORIELLES = ["periode", "region"]
 NUMERIQUES = ["montant", "heure", "jour_semaine", "anciennete_wallet", "nb_tx_24h", "nouveau_beneficiaire"]
 VARIABLES = NUMERIQUES + CATEGORIELLES
@@ -30,6 +31,23 @@ def evaluer(vrais: pd.Series, scores: pd.Series, seuil: float) -> dict[str, floa
         "pr_auc": round(float(average_precision_score(vrais, scores)), 4),
         "rappel_au_seuil": round(float(recall_score(vrais, decisions, zero_division=0)), 4),
         "precision_au_seuil": round(float(precision_score(vrais, decisions, zero_division=0)), 4),
+    }
+
+
+def zones(vrais: pd.Series, scores: pd.Series) -> dict[str, dict[str, int]]:
+    """Combien de fraudes et de clients honnêtes tombent dans chaque zone de décision."""
+    decisions = pd.cut(
+        scores,
+        bins=[-0.01, SEUIL_CONFIRMATION, SEUIL, 1.01],
+        right=False,
+        labels=["accepter", "confirmer", "bloquer"],
+    )
+    return {
+        str(zone): {
+            "fraudes": int(((decisions == zone) & (vrais == 1)).sum()),
+            "honnetes": int(((decisions == zone) & (vrais == 0)).sum()),
+        }
+        for zone in ["accepter", "confirmer", "bloquer"]
     }
 
 
@@ -65,6 +83,9 @@ def main() -> None:
     print(f"Modèle  : {metriques}")
     print(f"Règle   : {metriques_regle}")
     print(f"Base    : PR-AUC d'un modèle au hasard = {test[CIBLE].mean():.4f}")
+    repartition = zones(test[CIBLE], scores)
+    for zone, effectifs in repartition.items():
+        print(f"Zone {zone:9s} : {effectifs['fraudes']:3d} fraudes, {effectifs['honnetes']:4d} clients honnêtes")
 
     # 4. Enregistrement : le modèle et ses métadonnées, dans un dossier versionné.
     dossier = Path("modeles") / f"fraude-{VERSION}"
@@ -75,8 +96,10 @@ def main() -> None:
         "entraine_le": datetime.now(UTC).isoformat(timespec="seconds"),
         "variables": VARIABLES,
         "seuil": SEUIL,
+        "seuil_confirmation": SEUIL_CONFIRMATION,
         "metriques_test": metriques,
         "metriques_regle_montant": metriques_regle,
+        "zones_test": repartition,
         "donnees": {"fichier": "data/transactions_fetes.csv", "train": "mois 1 à 9", "test": "mois 10 à 12"},
     }
     (dossier / "metadonnees.json").write_text(json.dumps(metadonnees, indent=2, ensure_ascii=False), encoding="utf-8")

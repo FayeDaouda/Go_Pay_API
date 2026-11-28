@@ -245,8 +245,9 @@ class Contribution(BaseModel):
 
 class PredictionOut(BaseModel):
     score: float
-    decision: Literal["bloquer", "accepter"]
+    decision: Literal["bloquer", "confirmer", "accepter"]  # confirmer : code de confirmation par SMS (bonus)
     seuil: float
+    seuil_confirmation: float | None = None
     model_version: str
     contributions: list[Contribution]
 

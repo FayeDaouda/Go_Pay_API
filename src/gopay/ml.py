@@ -3,7 +3,7 @@
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import joblib
 import numpy as np
@@ -11,6 +11,7 @@ import pandas as pd
 import shap
 
 CATEGORIELLES = ("periode", "region")
+Decision = Literal["bloquer", "confirmer", "accepter"]
 
 
 @dataclass
@@ -20,6 +21,15 @@ class ModeleFraude:
     version: str
     seuil: float
     variables: list[str]
+    seuil_confirmation: float | None = None  # bonus : absent des anciennes métadonnées, donc pas de zone confirmer
+
+    def decider(self, score: float) -> Decision:
+        """R12 : bloquer à partir du seuil ; bonus : confirmer par SMS entre les deux seuils ; sinon accepter."""
+        if score >= self.seuil:
+            return "bloquer"
+        if self.seuil_confirmation is not None and score >= self.seuil_confirmation:
+            return "confirmer"
+        return "accepter"
 
     def scorer(self, donnees: pd.DataFrame) -> np.ndarray[Any, Any]:
         """Probabilité de fraude de chaque ligne (données brutes, dans n'importe quel ordre de colonnes)."""
@@ -54,4 +64,5 @@ def charger(dossier: Path) -> ModeleFraude:
         version=metadonnees["version"],
         seuil=float(metadonnees["seuil"]),
         variables=list(metadonnees["variables"]),
+        seuil_confirmation=metadonnees.get("seuil_confirmation"),
     )

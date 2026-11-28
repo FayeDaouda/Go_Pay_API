@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "entraine_le": "2026-11-28T16:28:23+00:00",
+  "entraine_le": "2026-11-28T16:39:39+00:00",
   "variables": [
     "montant",
     "heure",
@@ -12,6 +12,7 @@
     "region"
   ],
   "seuil": 0.8,
+  "seuil_confirmation": 0.3,
   "metriques_test": {
     "pr_auc": 0.525,
     "rappel_au_seuil": 0.0625,
@@ -21,6 +22,20 @@
     "pr_auc": 0.0392,
     "rappel_au_seuil": 0.2188,
     "precision_au_seuil": 0.0881
+  },
+  "zones_test": {
+    "accepter": {
+      "fraudes": 77,
+      "honnetes": 4850
+    },
+    "confirmer": {
+      "fraudes": 43,
+      "honnetes": 37
+    },
+    "bloquer": {
+      "fraudes": 8,
+      "honnetes": 1
+    }
   },
   "donnees": {
     "fichier": "data/transactions_fetes.csv",

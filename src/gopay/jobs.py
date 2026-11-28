@@ -56,7 +56,7 @@ def traiter_lot(job: Job, modele: ModeleFraude, donnees: pd.DataFrame) -> None:
             {
                 "ligne": range(1, len(donnees) + 1),
                 "score": [round(s, 4) for s in scores],
-                "decision": ["bloquer" if s >= modele.seuil else "accepter" for s in scores],
+                "decision": [modele.decider(s) for s in scores],
             }
         )
         job.resultat = resultat.to_csv(index=False)

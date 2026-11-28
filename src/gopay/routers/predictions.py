@@ -25,8 +25,9 @@ def predire(transaction: TransactionIn, modele: Modele, agent: AgentOuAdmin) -> 
     score = float(modele.scorer(ligne)[0])
     return PredictionOut(
         score=round(score, 4),
-        decision="bloquer" if score >= modele.seuil else "accepter",
+        decision=modele.decider(score),
         seuil=modele.seuil,
+        seuil_confirmation=modele.seuil_confirmation,
         model_version=modele.version,
         contributions=[Contribution(variable=v, contribution=c) for v, c in modele.expliquer(ligne)],
     )

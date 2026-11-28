@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from gopay.dependencies import get_jobs, get_repository
 from gopay.jobs import StockJobs
 from gopay.main import app
+from gopay.ml import ModeleFraude
 from gopay.repository import MemoireRepository
 from gopay.securite import COMPTES_DEMO, hacher, limiteur
 
@@ -19,6 +20,10 @@ SUSPECTE = {
 }  # fmt: skip
 ORDINAIRE = {**SUSPECTE, "montant": 15_000, "heure": 14, "anciennete_wallet": 800, "nb_tx_24h": 1,
              "nouveau_beneficiaire": False}  # fmt: skip
+A_CONFIRMER = {
+    "montant": 30_400, "heure": 5, "jour_semaine": 6, "periode": "aucune", "region": "Thies",
+    "anciennete_wallet": 732, "nb_tx_24h": 2, "nouveau_beneficiaire": True,
+}  # fmt: skip  # score d'environ 0,56 : ni accepté d'office, ni bloqué
 EN_TETE = "montant,heure,jour_semaine,periode,region,anciennete_wallet,nb_tx_24h,nouveau_beneficiaire\n"
 
 
@@ -145,3 +150,34 @@ def test_batch_refuse_un_fichier_trop_volumineux(client: TestClient) -> None:
         "/v1/predict/batch", files={"fichier": ("gros.csv", enorme, "text/csv")}, headers=bearer(client, "ibrahima")
     )
     assert r.status_code == 413
+
+
+# ---------- Bonus : la décision « confirmer » entre 0,3 et 0,8 ----------
+def test_decider_trois_zones() -> None:
+    modele = ModeleFraude(pipeline=None, explicateur=None, version="test", seuil=0.8, variables=[])
+    assert modele.decider(0.9) == "bloquer"
+    assert modele.decider(0.5) == "accepter"  # anciennes métadonnées sans seuil_confirmation : pas de zone confirmer
+    modele.seuil_confirmation = 0.3
+    assert [modele.decider(s) for s in (0.29, 0.3, 0.79, 0.8)] == ["accepter", "confirmer", "confirmer", "bloquer"]
+
+
+def test_predict_demande_une_confirmation(client: TestClient) -> None:
+    corps = client.post("/v1/predict", json=A_CONFIRMER, headers=bearer(client, "awa")).json()
+    assert 0.3 <= corps["score"] < 0.8
+    assert corps["decision"] == "confirmer"
+    assert corps["seuil_confirmation"] == 0.3
+
+
+def test_batch_trois_decisions(client: TestClient) -> None:
+    analyste = bearer(client, "ibrahima")
+    csv = (
+        EN_TETE
+        + "450000,3,2,aucune,Dakar,5,6,1\n"
+        + "30400,5,6,aucune,Thies,732,2,1\n"
+        + "15000,14,2,aucune,Dakar,800,1,0\n"
+    )
+    job_id = client.post("/v1/predict/batch", files={"fichier": ("lot.csv", csv, "text/csv")}, headers=analyste).json()[
+        "job_id"
+    ]
+    lignes = client.get(f"/jobs/{job_id}/resultat", headers=analyste).text.strip().splitlines()[1:]
+    assert [ligne.rsplit(",", 1)[1] for ligne in lignes] == ["bloquer", "confirmer", "accepter"]

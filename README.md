@@ -79,11 +79,24 @@ L'entraînement se fait sur les mois 1 à 9 et l'évaluation sur les mois 10 à 
 
 | Route | Rôles | Rôle |
 |-------|-------|------|
-| `POST /v1/predict` | agent, admin | score, décision (`bloquer` ou `accepter`) et les 3 variables qui ont le plus pesé (SHAP) |
+| `POST /v1/predict` | agent, admin | score, décision (`bloquer`, `confirmer` ou `accepter`) et les 3 variables qui ont le plus pesé (SHAP) |
 | `POST /v1/predict/batch` | analyste, admin | un CSV (5 Mo et 100 000 lignes au plus), validé tout de suite, réponse 202 avec un `job_id` |
 | `GET /jobs/{id}` et `/jobs/{id}/resultat` | propriétaire du job, admin | progression du job, puis le CSV des scores ; 404 pour le job d'un autre analyste |
 | `GET /health` | public | le processus est vivant |
 | `GET /ready` | public | 503 tant que le modèle n'est pas chargé |
+
+**Bonus, la décision `confirmer`.** Entre 0,3 et 0,8, le transfert n'est ni accepté d'office ni bloqué : Go Pay
+enverrait un code de confirmation par SMS. Les deux seuils viennent de `metadonnees.json` (`seuil` et
+`seuil_confirmation`). Répartition sur les mois 10 à 12 (128 fraudes, 4 888 transferts honnêtes) :
+
+| Zone | Score | Fraudes | Clients honnêtes |
+|------|-------|---------|------------------|
+| accepter | moins de 0,3 | 77 | 4 850 |
+| confirmer | de 0,3 à 0,8 | 43 | 37 |
+| bloquer | 0,8 et plus | 8 | 1 |
+
+La zone `confirmer` fait vérifier 43 fraudes de plus pour 37 clients honnêtes dérangés par un SMS : 51 fraudes sur
+128 sont arrêtées ou vérifiées au lieu de 8, et un seul client honnête est bloqué.
 
 Si le dossier du modèle manque, l'API démarre quand même (les transferts continuent), mais `/ready` et les routes
 de prédiction répondent 503. Le dossier se change avec la variable `GOPAY_MODELE`. Le seuil vient de
@@ -123,7 +136,7 @@ Les transferts et les paiements exigent aussi les en-têtes `X-Wallet-Id` et `Id
 uv run ruff format .
 uv run ruff check .
 uv run mypy src entrainer.py attaque_bola.py agent_demo.py charge.py
-uv run pytest          # 67 tests
+uv run pytest          # 70 tests
 ```
 
 Scripts de démonstration (l'API et, selon le cas, les autres services doivent tourner) :
@@ -209,5 +222,5 @@ faille BOLA (tests qui échouent), puis sa correction, puis la limitation de dé
 aussi l'interface web adaptée à la connexion, et la route `GET /v1/wallets` (les wallets de l'agent
 connecté) dont elle a besoin.
 
-Le TD5 compte 67 tests : 35 des TD1 à TD3 et de l'interface, 17 de sécurité, 15 du modèle (les 13 du TD,
-l'exercice « un analyste ne lit pas le job d'un autre » et un test du refus d'un fichier de plus de 5 Mo).
+Le TD5 compte 70 tests : 35 des TD1 à TD3 et de l'interface, 17 de sécurité, 18 du modèle (les 13 du TD,
+l'exercice « un analyste ne lit pas le job d'un autre », le refus d'un fichier de plus de 5 Mo et 3 tests du bonus `confirmer`).
