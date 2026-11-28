@@ -32,17 +32,52 @@
   <!-- Barre du haut : la marque, le choix de l'espace et l'état de l'API -->
   <header class="barre">
     <a class="marque" href="./"><span class="marque-signe" aria-hidden="true"></span>Go Pay</a>
-    <nav class="espaces" aria-label="Espace">
-      <button type="button" class="espace" data-espace="client" aria-pressed="true">Client</button>
-      <button type="button" class="espace" data-espace="agent" aria-pressed="false">Agent</button>
+    <nav class="espaces" aria-label="Espace" hidden>
+      <button type="button" class="espace" data-espace="client" aria-pressed="true">Guichet</button>
+      <button type="button" class="espace" data-espace="agent" aria-pressed="false">Retraits</button>
+      <button type="button" class="espace" data-espace="analyse" aria-pressed="false">Analyse</button>
     </nav>
     <p class="etat-api" id="etat-api" role="status">
       <span class="pastille" aria-hidden="true"></span>
       <span class="etat-texte">Connexion à l'API</span>
     </p>
+    <div class="compte" id="compte" hidden>
+      <span class="avatar" id="compte-avatar" data-teinte="1" aria-hidden="true"></span>
+      <span class="compte-texte"><span class="compte-nom" id="compte-nom"></span><span class="compte-role" id="compte-role"></span></span>
+      <button type="button" class="lien" id="deconnexion">Se déconnecter</button>
+    </div>
   </header>
 
   <main class="page">
+    <!-- ===== Connexion (TD4) ===== -->
+    <section class="bienvenue connexion" id="ecran-connexion" hidden aria-labelledby="titre-connexion">
+      <div class="bienvenue-texte">
+        <h1 id="titre-connexion">Bienvenue sur Go Pay</h1>
+        <p class="bienvenue-intro">L'espace des agents, des analystes et des administrateurs. Connectez-vous avec votre identifiant pour servir vos clients.</p>
+        <ol class="etapes comptes-demo" aria-label="Comptes de démonstration">
+          <li><span class="etape-numero">A</span><span><strong>awa</strong> ou <strong>moussa</strong> : agents. Ils ouvrent des wallets, font les opérations et paient les retraits.</span></li>
+          <li><span class="etape-numero">F</span><span><strong>fatou</strong> : administratrice. Elle voit tous les wallets et gère les comptes.</span></li>
+          <li><span class="etape-numero">I</span><span><strong>ibrahima</strong> : analyste. Il consulte les chiffres, sans faire d'opération.</span></li>
+        </ol>
+        <p class="aide comptes-note">Le mot de passe des comptes de démonstration est la valeur de <code>GOPAY_MDP_DEMO</code> dans le fichier <code>.env</code>.</p>
+      </div>
+      <div class="bienvenue-formulaire">
+        <h2>Se connecter</h2>
+        <form id="form-connexion" class="formulaire" novalidate>
+          <div class="champ">
+            <label for="connexion-login">Identifiant</label>
+            <input id="connexion-login" name="username" autocomplete="username" required placeholder="awa">
+          </div>
+          <div class="champ">
+            <label for="connexion-mdp">Mot de passe</label>
+            <input id="connexion-mdp" name="password" type="password" autocomplete="current-password" required>
+          </div>
+          <button class="bouton" type="submit">Se connecter</button>
+          <div class="retour" aria-live="polite"></div>
+        </form>
+      </div>
+    </section>
+
     <!-- ===== Espace client ===== -->
     <div id="espace-client">
 
@@ -50,15 +85,15 @@
       <section class="bienvenue" id="bienvenue" hidden aria-labelledby="titre-bienvenue">
         <div class="bienvenue-texte">
           <h1 id="titre-bienvenue">Bienvenue sur Go Pay</h1>
-          <p class="bienvenue-intro">Envoyez de l'argent à n'importe quel numéro au Sénégal. Le bénéficiaire le retire en espèces chez un agent, avec un code à 6 chiffres.</p>
+          <p class="bienvenue-intro">Vous n'avez encore ouvert aucun wallet. Ouvrez celui de votre premier client : il pourra envoyer de l'argent à n'importe quel numéro au Sénégal.</p>
           <ol class="etapes">
-            <li><span class="etape-numero">1</span><span><strong>Ouvrez votre wallet</strong> avec votre nom et votre numéro.</span></li>
+            <li><span class="etape-numero">1</span><span><strong>Ouvrez le wallet du client</strong> avec son nom et son numéro : il vous est rattaché.</span></li>
             <li><span class="etape-numero">2</span><span><strong>Déposez puis envoyez</strong> : les frais sont de 1 %, 50 FCFA au moins.</span></li>
             <li><span class="etape-numero">3</span><span><strong>Transmettez le code</strong> : le bénéficiaire retire l'argent chez un agent.</span></li>
           </ol>
         </div>
         <div class="bienvenue-formulaire">
-          <h2>Ouvrir mon wallet</h2>
+          <h2>Ouvrir un wallet client</h2>
           <div id="place-bienvenue"></div>
         </div>
       </section>
@@ -249,7 +284,7 @@
       <form id="form-wallet" class="formulaire formulaire-wallet" novalidate>
         <div class="champ">
           <label for="wallet-nom">Nom</label>
-          <input id="wallet-nom" name="nom" autocomplete="name" required minlength="2" maxlength="100" placeholder="Awa Diop">
+          <input id="wallet-nom" name="nom" autocomplete="name" required minlength="2" maxlength="100" placeholder="Fatou Sow">
         </div>
         <div class="champ">
           <label for="wallet-tel">Téléphone</label>
@@ -315,8 +350,6 @@
           <div class="flux-entete">
             <h2 id="titre-flux">Transferts à préparer</h2>
             <form id="form-agent" class="connexion-agent">
-              <label for="agent-id">Agent n°</label>
-              <input id="agent-id" name="agent_id" type="number" min="1" value="7">
               <button class="bouton bouton-secondaire" type="submit" id="agent-bouton">
                 <svg class="icone" aria-hidden="true"><use href="#i-cloche"/></svg><span>Recevoir les alertes</span>
               </button>
@@ -328,6 +361,28 @@
             <span class="vide-icone"><svg class="icone" aria-hidden="true"><use href="#i-cloche"/></svg></span>
             <p>Aucun transfert pour l'instant. Chaque nouvel envoi apparaîtra ici dès sa création.</p>
           </div>
+        </section>
+      </div>
+    </div>
+    <div id="espace-analyse" hidden>
+      <div class="salutation">
+        <h1 id="titre-analyse">Analyse</h1>
+        <p>Les chiffres de Go Pay, en lecture seule, tirés de l'API GraphQL.</p>
+      </div>
+      <dl class="resume-guichet" aria-label="Chiffres clés">
+        <div><dt>Wallets</dt><dd id="stat-wallets">0</dd></div>
+        <div><dt>Transactions</dt><dd id="stat-transactions">0</dd></div>
+        <div class="resume-fort"><dt>Argent sur les wallets</dt><dd id="stat-total">0 FCFA</dd></div>
+      </dl>
+      <div class="espace-agent">
+        <section class="bloc" aria-labelledby="titre-regions">
+          <h2 id="titre-regions">Par région</h2>
+          <ol class="regions" id="regions"></ol>
+        </section>
+        <section class="bloc" aria-labelledby="titre-liste">
+          <h2 id="titre-liste">Tous les wallets</h2>
+          <ul class="wallets wallets-analyse" id="analyse-wallets"></ul>
+          <div class="retour" id="analyse-retour" aria-live="polite"></div>
         </section>
       </div>
     </div>

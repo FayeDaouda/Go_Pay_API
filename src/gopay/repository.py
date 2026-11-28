@@ -77,6 +77,10 @@ class MemoireRepository:
         """Le wallet de cet identifiant, ou None."""
         return self.wallets.get(wallet_id)
 
+    def wallets_de(self, agent_id: int) -> list[Wallet]:
+        """Tous les wallets rattachés à cet agent, du plus ancien au plus récent."""
+        return [w for w in self.wallets.values() if w.agent_id == agent_id]
+
     def wallet_de(self, agent_id: int, wallet_id: int) -> Wallet | None:
         """Le wallet wallet_id, seulement s'il est rattaché à cet agent (TD4, correction BOLA)."""
         wallet = self.wallets.get(wallet_id)

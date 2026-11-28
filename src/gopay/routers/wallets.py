@@ -19,6 +19,12 @@ def ouvrir_wallet(data: WalletIn, service: Service, utilisateur: AgentOuAdmin) -
     return WalletOut.model_validate(wallet)
 
 
+@router.get("")
+def lister_wallets(service: Service, utilisateur: AgentOuAdmin) -> list[WalletOut]:
+    """Les wallets que l'on peut servir : ceux de l'agent connecté, ou tous pour un admin."""
+    return [WalletOut.model_validate(w) for w in service.wallets_pour(utilisateur)]
+
+
 @router.get("/{wallet_id}")
 def lire_wallet(wallet_id: int, service: Service, utilisateur: AgentOuAdmin) -> WalletOut:
     """Le wallet et son solde."""

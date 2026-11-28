@@ -182,3 +182,11 @@ def test_bola_canal_websocket_d_un_autre_agent(client: TestClient, repo: Memoire
         with client.websocket_connect(f"/ws/agents/{id_awa}?token={jeton_moussa}") as ws:
             ws.receive_json()
     assert erreur.value.code == 1008
+
+
+def test_liste_des_wallets_limitee_a_l_agent(client: TestClient) -> None:
+    ouvrir_wallet(client, "awa", TEL_AWA)
+    ouvrir_wallet(client, "moussa", TEL_MODOU)
+    assert [w["telephone"] for w in client.get("/v1/wallets", headers=bearer(client, "awa")).json()] == [TEL_AWA]
+    assert len(client.get("/v1/wallets", headers=bearer(client, "fatou")).json()) == 2  # l'admin voit tout
+    assert client.get("/v1/wallets", headers=bearer(client, "ibrahima")).status_code == 403

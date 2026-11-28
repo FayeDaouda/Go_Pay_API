@@ -65,6 +65,12 @@ class GoPayService:
             raise RessourceIntrouvable(f"Aucun wallet avec l'identifiant {wallet_id}.")
         return wallet
 
+    def wallets_pour(self, utilisateur: Utilisateur) -> list[Wallet]:
+        """La liste des wallets visibles : tous pour un admin, seulement les siens pour un agent (BOLA)."""
+        if utilisateur.role == "admin":
+            return list(self.repo.wallets.values())
+        return self.repo.wallets_de(utilisateur.id)
+
     def lire_wallet_pour(self, utilisateur: Utilisateur, wallet_id: int) -> Wallet:
         """TD4 : un admin lit tout ; un agent ne lit que ses wallets. Sinon 404, comme un wallet inexistant."""
         if utilisateur.role == "admin":

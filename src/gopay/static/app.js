@@ -52,12 +52,21 @@ const memoire = {
   ecrire(cle, valeur) { try { localStorage.setItem(cle, valeur); } catch { /* sans importance */ } },
 };
 
+// La session (TD4) : les deux jetons et le compte connecté. Elle est gardée le temps de l'onglet
+// (sessionStorage) : fermer l'onglet déconnecte, et les jetons ne traînent pas dans le navigateur.
+const session = {
+  lire() { try { return JSON.parse(sessionStorage.getItem("gopay.session") ?? "null"); } catch { return null; } },
+  ecrire(valeur) { try { sessionStorage.setItem("gopay.session", JSON.stringify(valeur)); } catch { /* sans importance */ } },
+  effacer() { try { sessionStorage.removeItem("gopay.session"); } catch { /* sans importance */ } },
+};
+
 const etat = {
+  session: session.lire(), // { access, refresh, moi: { id, login, role } }
   wallets: [],
   walletId: Number(memoire.lire("gopay.wallet")) || null,
   soldeMasque: memoire.lire("gopay.masque") === "1",
   curseur: null,
-  suivi: null, // l'EventSource du ticket affiché
+  suivi: null, // le suivi en direct du ticket affiché (AbortController)
   agent: null, // la WebSocket de l'agent
   guichet: { recus: 0, payes: 0, aPreparer: new Map() }, // transfert_id -> montant
 };
@@ -96,17 +105,53 @@ function lireErreur(statut, corps) {
   return new ErreurApi(message, { statut, titre: corps?.title ?? "" });
 }
 
-async function api(chemin, { methode = "GET", corps, entetes = {} } = {}) {
+// TD4 : chaque appel porte l'access token. S'il a expiré (15 minutes), on l'échange une fois
+// contre une nouvelle paire avec le refresh token, puis on rejoue l'appel.
+let renouvellement = null; // un seul renouvellement à la fois, même si plusieurs appels expirent ensemble
+
+async function renouvelerJetons() {
+  renouvellement ??= (async () => {
+    const reponse = await fetch("/auth/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: etat.session?.refresh ?? "" }),
+    });
+    if (!reponse.ok) return false;
+    const jetons = await reponse.json();
+    etat.session = { ...etat.session, access: jetons.access_token, refresh: jetons.refresh_token };
+    session.ecrire(etat.session);
+    return true;
+  })().finally(() => { renouvellement = null; });
+  return renouvellement;
+}
+
+async function requete(chemin, { methode = "GET", corps, entetes = {}, signal } = {}, dejaRenouvele = false) {
   let reponse;
   try {
     reponse = await fetch(chemin, {
       method: methode,
-      headers: { ...(corps ? { "Content-Type": "application/json" } : {}), ...entetes },
+      signal,
+      headers: {
+        ...(corps ? { "Content-Type": "application/json" } : {}),
+        ...(etat.session ? { Authorization: `Bearer ${etat.session.access}` } : {}),
+        ...entetes,
+      },
       body: corps ? JSON.stringify(corps) : undefined,
     });
-  } catch {
+  } catch (erreur) {
+    if (erreur.name === "AbortError") throw erreur;
     throw new ErreurApi("Vérifiez qu'elle tourne, puis renvoyez : la même opération ne sera pas comptée deux fois.", { reseau: true, titre: "L'API ne répond pas" });
   }
+  if (reponse.status === 401 && etat.session) {
+    if (!dejaRenouvele && (await renouvelerJetons())) return requete(chemin, { methode, corps, entetes, signal }, true);
+    finirSession("Votre session a expiré : reconnectez-vous.");
+    throw new ErreurApi("Reconnectez-vous pour continuer.", { statut: 401, titre: "Session expirée" });
+  }
+  return reponse;
+}
+
+async function api(chemin, options = {}) {
+  const reponse = await requete(chemin, options);
   const donnees = await reponse.json().catch(() => null);
   if (!reponse.ok) throw lireErreur(reponse.status, donnees);
   return donnees;
@@ -161,11 +206,8 @@ function brancher(formulaire, action) {
 
 // ---------- Wallets ----------
 async function chargerWallets() {
-  const reponse = await api("/graphql", {
-    methode: "POST",
-    corps: { query: "{ wallets(limite: 100) { id nom type region solde } }" },
-  });
-  etat.wallets = reponse.data?.wallets ?? [];
+  // TD4 : GET /v1/wallets ne renvoie que les wallets de l'agent connecté (tous pour un admin).
+  etat.wallets = await api("/v1/wallets");
   if (!etat.wallets.some((w) => w.id === etat.walletId)) etat.walletId = etat.wallets[0]?.id ?? null;
   afficherWallets();
 }
@@ -181,16 +223,14 @@ function afficherWallets() {
   (aucun ? $("#place-bienvenue") : $("#place-cote")).append($("#form-wallet"));
   if (aucun) return;
 
+  // Le compte connecté est l'agent ; le wallet choisi est celui du client qu'il sert.
   const heure = new Date().getHours();
-  const prenom = wallet.type === "marchand" ? wallet.nom : wallet.nom.split(/\s+/)[0];
-  $("#salutation").textContent = `${heure >= 18 || heure < 5 ? "Bonsoir" : "Bonjour"}, ${prenom}`;
-  $("#salutation-suite").textContent = wallet.type === "marchand"
-    ? "Suivez les paiements de vos clients."
-    : "Que voulez-vous faire aujourd'hui ?";
+  $("#salutation").textContent = `${heure >= 18 || heure < 5 ? "Bonsoir" : "Bonjour"}, ${nomAffiche(etat.session.moi.login)}`;
+  $("#salutation-suite").textContent = `Vous servez ${wallet.nom}. Que voulez-vous faire ?`;
+  $(".carte-libelle").textContent = `Solde de ${wallet.nom}`;
   afficherSolde();
-  $("#solde-infos").textContent = `${wallet.type === "marchand" ? "Marchand" : "Client"} à ${wallet.region}`;
+  $("#solde-infos").textContent = `${telephone(wallet.telephone)}, ${wallet.type === "marchand" ? "marchand" : "client"} à ${wallet.region}`;
   memoire.ecrire("gopay.wallet", String(wallet.id));
-  completerTelephone(wallet.id);
   afficherListeWallets();
   afficherMarchands();
   chargerActivite();
@@ -212,16 +252,6 @@ $("#masquer-solde").addEventListener("click", () => {
   afficherSolde();
   afficherListeWallets();
 });
-
-// Le téléphone n'est pas dans GraphQL (donnée privée) : on le lit avec la route REST du wallet.
-async function completerTelephone(walletId) {
-  try {
-    const w = await api(`/v1/wallets/${walletId}`);
-    if (w.id === etat.walletId) {
-      $("#solde-infos").textContent = `${telephone(w.telephone)}, ${w.type === "marchand" ? "marchand" : "client"} à ${w.region}`;
-    }
-  } catch { /* l'affichage simple suffit */ }
-}
 
 function avatar(wallet) {
   const a = element("span", `avatar${wallet.type === "marchand" ? " avatar-marchand" : ""}`, initiales(wallet.nom));
@@ -358,12 +388,12 @@ function ticket(transfert, lignes) {
 }
 
 // ---------- Le QR code de retrait ----------
-// La route est réservée à l'expéditeur : on envoie son X-Wallet-Id, donc pas de simple <img src>.
+// La route exige le jeton et le X-Wallet-Id de l'expéditeur : pas de simple <img src>.
 async function chargerQr(transfert, t) {
   const boite = $(".ticket-qr", t);
   try {
-    const reponse = await fetch(`/v1/transferts/${transfert.id}/qrcode`, {
-      headers: { "X-Wallet-Id": String(transfert.expediteur_id) },
+    const reponse = await requete(`/v1/transferts/${transfert.id}/qrcode`, {
+      entetes: { "X-Wallet-Id": String(transfert.expediteur_id) },
     });
     if (!reponse.ok) throw new Error();
     const svg = await reponse.text();
@@ -435,15 +465,39 @@ function marquerSuivi(t, statut) {
   }
 }
 
+// TD4 : EventSource ne peut pas joindre l'en-tête Authorization. On lit donc le flux SSE avec fetch,
+// et on découpe nous-mêmes les événements (séparés par une ligne vide).
 function suivre(transfertId, t) {
-  etat.suivi?.close();
-  const source = new EventSource(`/v1/transferts/${transfertId}/suivi`);
-  source.addEventListener("statut", (e) => {
-    const { statut } = JSON.parse(e.data);
-    marquerSuivi(t, statut);
-    if (statut === "retire") source.close(); // sinon le navigateur se reconnecte
-  });
-  etat.suivi = source;
+  etat.suivi?.abort();
+  const controle = new AbortController();
+  etat.suivi = controle;
+  (async () => {
+    let retire = false;
+    while (!retire && !controle.signal.aborted) { // le serveur ferme le flux après 60 s : on le rouvre
+      try {
+        const reponse = await requete(`/v1/transferts/${transfertId}/suivi`, { signal: controle.signal });
+        if (!reponse.ok || !reponse.body) return;
+        const lecteur = reponse.body.pipeThrough(new TextDecoderStream()).getReader();
+        let tampon = "";
+        for (;;) {
+          const { value, done } = await lecteur.read();
+          if (done) break;
+          tampon += value;
+          let fin;
+          while ((fin = tampon.indexOf("\n\n")) >= 0) {
+            const donnees = tampon.slice(0, fin).split("\n").find((ligne) => ligne.startsWith("data:"));
+            tampon = tampon.slice(fin + 2);
+            if (!donnees) continue;
+            const { statut } = JSON.parse(donnees.slice(5));
+            marquerSuivi(t, statut);
+            retire ||= statut === "retire";
+          }
+        }
+      } catch {
+        return; // suivi arrêté (nouveau ticket, déconnexion) ou API injoignable
+      }
+    }
+  })();
 }
 
 // ---------- Envoyer ----------
@@ -628,26 +682,31 @@ function afficherGuichet() {
   $("#stat-especes").textContent = fcfa([...g.aPreparer.values()].reduce((a, b) => a + b, 0));
 }
 
-function connecterAgent(agentId) {
+// TD4 : un navigateur ne peut pas joindre d'en-tête Authorization à un WebSocket : le jeton va dans l'URL.
+// Le serveur n'ouvre que le canal de l'agent connecté (sinon il ferme avec le code 1008).
+async function connecterAgent() {
   const etatFlux = $("#flux-etat");
   const libelle = $("#agent-bouton span");
-  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/agents/${agentId}`);
+  await api("/v1/moi"); // renouvelle le jeton s'il a expiré, avant de le mettre dans l'URL
+  const { id: agentId } = etat.session.moi;
+  const adresse = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/agents/${agentId}`;
+  const ws = new WebSocket(`${adresse}?token=${encodeURIComponent(etat.session.access)}`);
   etat.agent = ws;
   etatFlux.textContent = "Connexion en cours.";
   ws.addEventListener("open", () => {
     etatFlux.dataset.etat = "ok";
-    etatFlux.textContent = `Alertes activées pour l'agent n°${agentId}. Les nouveaux transferts arrivent ici en direct.`;
+    etatFlux.textContent = `Alertes activées pour ${nomAffiche(etat.session.moi.login)}. Les nouveaux transferts arrivent ici en direct.`;
     libelle.textContent = "Arrêter les alertes";
   });
   ws.addEventListener("message", (e) => {
     const message = JSON.parse(e.data);
     if (message.type === "transfert") ajouterAlerte(message);
   });
-  ws.addEventListener("close", () => {
+  ws.addEventListener("close", (e) => {
     if (etat.agent !== ws) return;
     etat.agent = null;
     delete etatFlux.dataset.etat;
-    etatFlux.textContent = "Alertes arrêtées.";
+    etatFlux.textContent = e.code === 1008 ? "Connexion refusée : reconnectez-vous puis réessayez." : "Alertes arrêtées.";
     libelle.textContent = "Recevoir les alertes";
   });
 }
@@ -671,7 +730,7 @@ function ajouterAlerte({ transfert_id: id, montant }) {
 $("#form-agent").addEventListener("submit", (e) => {
   e.preventDefault();
   if (etat.agent) { etat.agent.close(); return; }
-  connecterAgent(Number($("#agent-id").value) || 1);
+  connecterAgent().catch(() => { $("#flux-etat").textContent = "Les alertes n'ont pas pu être activées."; });
 });
 
 brancher($("#form-retrait"), async (donnees, zone) => {
@@ -822,15 +881,111 @@ $("#qr-photo").addEventListener("change", async (e) => {
   }
 });
 
-// ---------- Espaces client / agent ----------
+// ---------- Espaces selon le rôle (matrice du TD4) ----------
+const ESPACES = { agent: ["client", "agent"], admin: ["client", "agent", "analyse"], analyste: ["analyse"] };
+const nomAffiche = (login) => login.charAt(0).toUpperCase() + login.slice(1);
+
 function ouvrirEspace(nom) {
+  const permis = ESPACES[etat.session?.moi.role] ?? [];
+  if (!permis.includes(nom)) nom = permis[0];
   $$(".espace").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.espace === nom)));
   $("#espace-client").hidden = nom !== "client";
   $("#espace-agent").hidden = nom !== "agent";
+  $("#espace-analyse").hidden = nom !== "analyse";
   memoire.ecrire("gopay.espace", nom);
-  if (nom === "client") chargerWallets().catch(() => afficherWallets()); // API injoignable : on montre la bienvenue
+  if (nom === "client") chargerWallets().catch(() => {});
+  if (nom === "analyse") chargerAnalyse();
 }
 $$(".espace").forEach((b) => b.addEventListener("click", () => ouvrirEspace(b.dataset.espace)));
+
+// La vue d'analyse : une seule requête GraphQL, réservée aux analystes et aux admins.
+async function chargerAnalyse() {
+  const zone = $("#analyse-retour");
+  try {
+    const { data } = await api("/graphql", {
+      methode: "POST",
+      corps: { query: "{ wallets(limite: 100) { id nom type region solde } transactions(limite: 100) { montant } }" },
+    });
+    const wallets = data.wallets;
+    $("#stat-wallets").textContent = francs.format(wallets.length);
+    $("#stat-transactions").textContent = francs.format(data.transactions.length);
+    $("#stat-total").textContent = fcfa(wallets.reduce((total, w) => total + Number(w.solde), 0));
+    const parRegion = new Map();
+    for (const w of wallets) parRegion.set(w.region, (parRegion.get(w.region) ?? 0) + Number(w.solde));
+    const maximum = Math.max(1, ...parRegion.values());
+    $("#regions").replaceChildren(...[...parRegion].sort((a, b) => b[1] - a[1]).map(([region, total]) => {
+      const li = element("li", "region");
+      const barre = element("span", "region-barre");
+      barre.style.setProperty("--part", String(total / maximum));
+      li.append(element("span", "region-nom", region), element("span", "region-total", fcfa(total)), barre);
+      return li;
+    }));
+    if (!parRegion.size) $("#regions").replaceChildren(listeVide("Aucun wallet pour l'instant."));
+    $("#analyse-wallets").replaceChildren(...wallets.map((w) => {
+      const li = element("li", "wallet wallet-ligne");
+      const texte = element("span");
+      texte.append(element("span", "wallet-nom", w.nom), element("span", "wallet-type", `${w.type === "marchand" ? "Marchand" : "Client"}, ${w.region}`));
+      li.append(avatar(w), texte, element("span", "wallet-solde", fcfa(w.solde)));
+      return li;
+    }));
+    zone.replaceChildren();
+  } catch (erreur) {
+    afficher(zone, "erreur", erreur.titre || erreur.message, erreur.titre ? ` ${erreur.message}` : "");
+  }
+}
+
+// ---------- Connexion et déconnexion (TD4) ----------
+// Le password flow d'OAuth2 attend un formulaire (username, password), pas du JSON.
+brancher($("#form-connexion"), async (donnees) => {
+  const reponse = await fetch("/auth/token", { method: "POST", body: new URLSearchParams(donnees) });
+  const corps = await reponse.json().catch(() => null);
+  if (!reponse.ok) throw lireErreur(reponse.status, corps);
+  etat.session = { access: corps.access_token, refresh: corps.refresh_token, moi: null };
+  etat.session.moi = await api("/v1/moi");
+  session.ecrire(etat.session);
+  $("#form-connexion").reset();
+  ouvrirSession();
+  notifier(`Connecté en tant que ${nomAffiche(etat.session.moi.login)}.`);
+});
+
+const ROLES = { agent: "Agent", admin: "Administrateur", analyste: "Analyste" };
+
+function ouvrirSession() {
+  const { login, role } = etat.session.moi;
+  $("#ecran-connexion").hidden = true;
+  $("#compte").hidden = false;
+  $("#compte-nom").textContent = nomAffiche(login);
+  $("#compte-role").textContent = ROLES[role] ?? role;
+  $("#compte-avatar").textContent = login.slice(0, 2).toUpperCase();
+  const permis = ESPACES[role] ?? [];
+  $(".espaces").hidden = permis.length < 2;
+  $$(".espace").forEach((b) => { b.hidden = !permis.includes(b.dataset.espace); });
+  // Les alertes en direct sont réservées aux comptes agents (le serveur ferme le canal des autres).
+  const estAgent = role === "agent";
+  $("#agent-bouton").disabled = !estAgent;
+  if (!estAgent) $("#flux-etat").textContent = "Les alertes en direct sont réservées aux comptes agents.";
+  ouvrirEspace(memoire.lire("gopay.espace") ?? permis[0]);
+}
+
+// Ferme la session côté navigateur et revient à l'écran de connexion.
+function finirSession(message = "") {
+  etat.agent?.close();
+  etat.suivi?.abort();
+  etat.session = null;
+  etat.wallets = [];
+  session.effacer();
+  $("#compte").hidden = true;
+  $(".espaces").hidden = true;
+  for (const id of ["#espace-client", "#espace-agent", "#espace-analyse"]) $(id).hidden = true;
+  $("#ecran-connexion").hidden = false;
+  if (message) afficher($(".retour", $("#form-connexion")), "erreur", message);
+}
+
+$("#deconnexion").addEventListener("click", async () => {
+  try { await api("/auth/logout", { methode: "POST" }); } catch { /* on se déconnecte quand même */ }
+  finirSession();
+  notifier("Vous êtes déconnecté.");
+});
 
 // ---------- État de l'API ----------
 async function verifierApi() {
@@ -852,4 +1007,5 @@ afficherRecents();
 afficherGuichet();
 verifierApi();
 setInterval(verifierApi, 10000);
-ouvrirEspace(memoire.lire("gopay.espace") === "agent" ? "agent" : "client");
+if (etat.session?.moi) ouvrirSession();
+else finirSession();
