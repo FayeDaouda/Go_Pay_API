@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, BackgroundTasks, Response
 
-from gopay.dependencies import Change, CleIdempotence, Envoyeur, Idempotence, Service, WalletCourant
+from gopay.dependencies import AgentOuAdmin, Change, CleIdempotence, Envoyeur, Idempotence, Service, WalletCourant
 from gopay.qr_retrait import qr_svg
 from gopay.schemas import (
     PaiementIn,
@@ -79,7 +79,7 @@ def qrcode_retrait(transfert_id: int, wallet: WalletCourant, service: Service) -
 
 
 @router.post("/retraits", status_code=201)
-def retirer(data: RetraitIn, service: Service) -> RetraitOut:
+def retirer(data: RetraitIn, service: Service, agent: AgentOuAdmin) -> RetraitOut:
     """Retrait en espèces avec le code reçu par le bénéficiaire."""
     transfert = service.retirer(data.code_retrait, data.beneficiaire_tel)
     return RetraitOut(transfert_id=transfert.id, montant=transfert.montant, statut="retire")

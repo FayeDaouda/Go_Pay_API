@@ -1,15 +1,19 @@
 """Les dépendances injectées dans les routes avec Depends."""
 
 import os
-from typing import Annotated
+from collections.abc import Callable
+from typing import Annotated, Any
 
 from fastapi import Depends, Header
+from fastapi.security import OAuth2PasswordBearer
 
 from gopay.change import ClientChange
+from gopay.errors import AccesRefuse, NonAuthentifie
 from gopay.fraude.client import ClientFraude
 from gopay.idempotence import StockIdempotence
-from gopay.models import Wallet
+from gopay.models import Utilisateur, Wallet
 from gopay.repository import MemoireRepository
+from gopay.securite import creer_comptes_demo, decoder
 from gopay.services import AntiFraude, GoPayService
 from gopay.webhooks import EnvoyeurWebhooks
 
@@ -18,6 +22,9 @@ _idempotence = StockIdempotence()
 _change = ClientChange(os.environ.get("GOPAY_CHANGE_URL", "http://127.0.0.1:8001"))
 _antifraude = ClientFraude(os.environ.get("GOPAY_FRAUDE_ADRESSE", "localhost:50051"))
 _envoyeur = EnvoyeurWebhooks()
+
+if os.environ.get("GOPAY_MDP_DEMO"):  # TD4 : comptes de démonstration, seulement si la variable existe
+    creer_comptes_demo(_repo, os.environ["GOPAY_MDP_DEMO"])
 
 
 def get_repository() -> MemoireRepository:
@@ -54,8 +61,47 @@ Change = Annotated[ClientChange, Depends(get_change)]
 CleIdempotence = Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=100)]
 
 
-def wallet_courant(service: Service, x_wallet_id: Annotated[int, Header()]) -> Wallet:
-    """Le wallet de l'utilisateur, lu dans l'en-tête X-Wallet-Id (remplacé par un jeton JWT plus tard)."""
+# ---------- TD4 : authentification et autorisation ----------
+# auto_error=False : sans en-tête, on lève nous-mêmes NonAuthentifie, au format Problem Details.
+schema_oauth2 = OAuth2PasswordBearer(tokenUrl="/auth/token", auto_error=False)
+
+
+def jeton_courant(
+    repo: Annotated[MemoireRepository, Depends(get_repository)],
+    jeton: Annotated[str | None, Depends(schema_oauth2)],
+) -> tuple[Utilisateur, dict[str, Any]]:
+    """Lit l'en-tête Authorization: Bearer et vérifie l'access token."""
+    if jeton is None:
+        raise NonAuthentifie("Jeton manquant : en-tête Authorization: Bearer <jeton> attendu.")
+    return decoder(repo, jeton, "access")
+
+
+def utilisateur_courant(
+    jeton: Annotated[tuple[Utilisateur, dict[str, Any]], Depends(jeton_courant)],
+) -> Utilisateur:
+    """Le compte connecté (remplacé par un admin de test dans les tests des TD1 à TD3)."""
+    return jeton[0]
+
+
+def exiger_role(*roles: str) -> Callable[[Utilisateur], Utilisateur]:
+    """Fabrique une dépendance qui n'accepte que les rôles donnés (sinon 403)."""
+
+    def verifier(utilisateur: Annotated[Utilisateur, Depends(utilisateur_courant)]) -> Utilisateur:
+        if utilisateur.role not in roles:
+            raise AccesRefuse(f"Cette opération est réservée aux rôles : {', '.join(roles)}.")
+        return utilisateur
+
+    return verifier
+
+
+JetonCourant = Annotated[tuple[Utilisateur, dict[str, Any]], Depends(jeton_courant)]
+AgentOuAdmin = Annotated[Utilisateur, Depends(exiger_role("agent", "admin"))]
+AnalysteOuAdmin = Annotated[Utilisateur, Depends(exiger_role("analyste", "admin"))]
+Admin = Annotated[Utilisateur, Depends(exiger_role("admin"))]
+
+
+def wallet_courant(service: Service, utilisateur: AgentOuAdmin, x_wallet_id: Annotated[int, Header()]) -> Wallet:
+    """Le wallet du client servi au guichet, lu dans l'en-tête X-Wallet-Id."""
     return service.lire_wallet(x_wallet_id)
 
 

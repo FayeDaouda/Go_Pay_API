@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 from gopay.errors import installer_gestionnaires
 from gopay.graphql_api import graphql_router
-from gopay.routers import marchands, operations, wallets
+from gopay.routers import auth, marchands, operations, wallets
 from gopay.temps_reel import router as temps_reel_router
 
 app = FastAPI(
@@ -18,6 +18,7 @@ app = FastAPI(
 )
 
 installer_gestionnaires(app)
+app.include_router(auth.router)
 app.include_router(wallets.router)
 app.include_router(operations.router)
 app.include_router(marchands.router)

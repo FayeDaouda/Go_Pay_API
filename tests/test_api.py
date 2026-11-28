@@ -17,13 +17,21 @@ import pytest
 from fastapi.testclient import TestClient
 
 import marchand_demo
-from gopay.dependencies import get_antifraude, get_change, get_envoyeur, get_idempotence, get_repository
+from gopay.dependencies import (
+    get_antifraude,
+    get_change,
+    get_envoyeur,
+    get_idempotence,
+    get_repository,
+    utilisateur_courant,
+)
 from gopay.errors import ServiceIndisponible
 from gopay.fraude.client import ClientFraude, Verdict
 from gopay.fraude.serveur import demarrer
 from gopay.graphql_api import Contexte, schema
 from gopay.idempotence import StockIdempotence
 from gopay.main import app
+from gopay.models import Utilisateur
 from gopay.repository import MemoireRepository
 from gopay.services import GoPayService, calculer_frais
 from gopay.webhooks import signer, verifier
@@ -79,6 +87,8 @@ def client() -> Iterator[TestClient]:
     app.dependency_overrides[get_idempotence] = lambda: idem
     app.dependency_overrides[get_change] = lambda: FauxChange()
     app.dependency_overrides[get_antifraude] = lambda: FauxAntiFraude()
+    # TD4 : les tests des TD1 à TD3 s'exécutent avec un admin de test, sans passer par les jetons.
+    app.dependency_overrides[utilisateur_courant] = lambda: Utilisateur(1, "admin-test", "", "admin")
     with TestClient(app) as c:  # le « with » partage une seule boucle entre HTTP et WebSocket
         yield c
     app.dependency_overrides.clear()

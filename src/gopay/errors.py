@@ -17,6 +17,7 @@ class GoPayError(Exception):
     status = 400
     code = "erreur"
     titre = "Erreur"
+    entetes: dict[str, str] = {}  # TD4 : en-têtes HTTP à joindre à la réponse (WWW-Authenticate…)
 
     def __init__(self, detail: str, **extras: object) -> None:
         super().__init__(detail)
@@ -72,8 +73,41 @@ class ServiceIndisponible(GoPayError):
     status, code, titre = 503, "service-indisponible", "Service indisponible"
 
 
+class LoginDejaUtilise(GoPayError):
+    """409 : un compte existe déjà avec ce login (TD4)."""
+
+    status, code, titre = 409, "login-deja-utilise", "Login déjà utilisé"
+
+
+class TropDeRequetes(GoPayError):
+    """429 : trop d'essais en peu de temps (TD4)."""
+
+    status, code, titre = 429, "trop-de-requetes", "Trop de requêtes"
+
+
+class NonAuthentifie(GoPayError):
+    """401 : jeton absent, invalide, expiré ou révoqué (TD4)."""
+
+    status, code, titre = 401, "non-authentifie", "Authentification requise"
+    entetes = {"WWW-Authenticate": "Bearer"}  # exigé par la norme HTTP pour un 401
+
+
+class AccesRefuse(GoPayError):
+    """403 : connecté, mais le rôle ne permet pas cette opération (TD4)."""
+
+    status, code, titre = 403, "acces-refuse", "Accès refusé"
+
+
 # --- AJOUT étape 7 : conversion en réponse HTTP ---
-def probleme(request: Request, status: int, code: str, titre: str, detail: str, **extras: object) -> JSONResponse:
+def probleme(
+    request: Request,
+    status: int,
+    code: str,
+    titre: str,
+    detail: str,
+    entetes: dict[str, str] | None = None,
+    **extras: object,
+) -> JSONResponse:
     """Construit une réponse d'erreur au format Problem Details (RFC 9457)."""
     corps = {
         "type": BASE_TYPE + code,
@@ -87,6 +121,7 @@ def probleme(request: Request, status: int, code: str, titre: str, detail: str, 
         jsonable_encoder(corps, custom_encoder={Decimal: str}),
         status_code=status,
         media_type="application/problem+json",
+        headers=entetes,
     )
 
 
@@ -96,7 +131,7 @@ def installer_gestionnaires(app: FastAPI) -> None:
     @app.exception_handler(GoPayError)
     async def erreur_metier(request: Request, exc: GoPayError) -> JSONResponse:
         """Une erreur métier devient une réponse avec son propre code HTTP."""
-        return probleme(request, exc.status, exc.code, exc.titre, exc.detail, **exc.extras)
+        return probleme(request, exc.status, exc.code, exc.titre, exc.detail, exc.entetes or None, **exc.extras)
 
     @app.exception_handler(RequestValidationError)
     async def erreur_validation(request: Request, exc: RequestValidationError) -> JSONResponse:

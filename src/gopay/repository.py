@@ -7,7 +7,7 @@ from contextlib import ExitStack, contextmanager
 from datetime import date
 from decimal import Decimal
 
-from gopay.models import Transaction, Transfert, Wallet
+from gopay.models import Transaction, Transfert, Utilisateur, Wallet
 
 
 class MemoireRepository:
@@ -18,10 +18,15 @@ class MemoireRepository:
         self.transferts: dict[int, Transfert] = {}
         self.transactions: dict[int, Transaction] = {}
         self.webhooks: dict[int, tuple[str, str]] = {}  # marchand_id → (url, secret)
-        self._compteurs = {"wallet": 0, "transfert": 0, "transaction": 0}
+        self._compteurs = {"wallet": 0, "transfert": 0, "transaction": 0, "utilisateur": 0}
         self._latence = latence  # simule le temps de réponse d'une vraie base de données
         self._verrous: dict[int, threading.Lock] = {}
         self._verrou_global = threading.Lock()
+        # TD4 : comptes et jetons
+        self.utilisateurs: dict[str, Utilisateur] = {}  # login → utilisateur
+        self.refresh_actifs: dict[str, str] = {}  # jti d'un refresh token encore utilisable → login
+        self.refresh_utilises: dict[str, str] = {}  # jti d'un refresh token déjà échangé → login
+        self.access_revoques: dict[str, int] = {}  # jti d'un access token révoqué → son exp
 
     def _prochain_id(self, nom: str) -> int:
         """Donne le prochain identifiant, sans doublon même entre threads."""
@@ -47,11 +52,26 @@ class MemoireRepository:
         return solde
 
     # ----- Wallets -----
-    def creer_wallet(self, nom: str, telephone: str, type_: str, region: str = "Dakar") -> Wallet:
-        """Enregistre un nouveau wallet."""
-        wallet = Wallet(id=self._prochain_id("wallet"), nom=nom, telephone=telephone, type=type_, region=region)
+    def creer_wallet(
+        self, nom: str, telephone: str, type_: str, region: str = "Dakar", agent_id: int | None = None
+    ) -> Wallet:
+        """Enregistre un nouveau wallet, rattaché à l'agent qui l'ouvre (TD4)."""
+        wallet = Wallet(
+            id=self._prochain_id("wallet"), nom=nom, telephone=telephone, type=type_, region=region, agent_id=agent_id
+        )
         self.wallets[wallet.id] = wallet
         return wallet
+
+    # ----- Utilisateurs (TD4) -----
+    def creer_utilisateur(self, login: str, empreinte: str, role: str) -> Utilisateur:
+        """Enregistre un compte ; on ne reçoit que l'empreinte du mot de passe."""
+        utilisateur = Utilisateur(id=self._prochain_id("utilisateur"), login=login, empreinte=empreinte, role=role)
+        self.utilisateurs[login] = utilisateur
+        return utilisateur
+
+    def utilisateur(self, login: str) -> Utilisateur | None:
+        """Le compte de ce login, ou None."""
+        return self.utilisateurs.get(login)
 
     def wallet(self, wallet_id: int) -> Wallet | None:
         """Le wallet de cet identifiant, ou None."""

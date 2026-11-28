@@ -50,11 +50,13 @@ class GoPayService:
         self.antifraude = antifraude
 
     # ----- Wallets -----
-    def ouvrir_wallet(self, nom: str, telephone: str, type_: str, region: str = "Dakar") -> Wallet:
-        """Ouvre un wallet, un seul par numéro de téléphone."""
+    def ouvrir_wallet(
+        self, nom: str, telephone: str, type_: str, region: str = "Dakar", agent_id: int | None = None
+    ) -> Wallet:
+        """Ouvre un wallet, un seul par numéro de téléphone, rattaché à l'agent qui l'ouvre."""
         if self.repo.wallet_par_telephone(telephone) is not None:
             raise TelephoneDejaUtilise(f"Le numéro {telephone} a déjà un wallet.")
-        return self.repo.creer_wallet(nom, telephone, type_, region)
+        return self.repo.creer_wallet(nom, telephone, type_, region, agent_id)
 
     def lire_wallet(self, wallet_id: int) -> Wallet:
         """Le wallet demandé, ou une erreur 404."""

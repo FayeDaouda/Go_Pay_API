@@ -8,7 +8,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
 
-from gopay.dependencies import get_repository
+from gopay.dependencies import AgentOuAdmin, get_repository
 from gopay.errors import RessourceIntrouvable
 from gopay.repository import MemoireRepository
 
@@ -67,7 +67,9 @@ async def evenements(repo: MemoireRepository, transfert_id: int) -> AsyncIterato
 
 
 @router.get("/v1/transferts/{transfert_id}/suivi")
-async def suivre(transfert_id: int, repo: Annotated[MemoireRepository, Depends(get_repository)]) -> StreamingResponse:
+async def suivre(
+    transfert_id: int, repo: Annotated[MemoireRepository, Depends(get_repository)], utilisateur: AgentOuAdmin
+) -> StreamingResponse:
     """Suivi d'un transfert en direct (SSE), jusqu'au retrait."""
     if transfert_id not in repo.transferts:
         raise RessourceIntrouvable(f"Aucun transfert avec l'identifiant {transfert_id}.")
