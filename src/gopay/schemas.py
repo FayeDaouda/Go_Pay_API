@@ -213,3 +213,39 @@ class UtilisateurOut(BaseModel):
     login: str
     role: str
     actif: bool
+
+
+# ---------- TD5 : prédiction de fraude ----------
+Periode = Literal["aucune", "tabaski", "korite", "magal", "gamou", "noel", "paques"]
+Region = Literal[
+    "Dakar", "Thies", "Diourbel", "Saint-Louis", "Kaolack", "Ziguinchor", "Louga",
+    "Fatick", "Kolda", "Matam", "Tambacounda", "Kaffrine", "Kedougou", "Sedhiou",
+]  # fmt: skip
+
+
+class TransactionIn(BaseModel):
+    """Les variables du modèle, avec leurs bornes : tout ce qui sort de ces bornes donne 422."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    montant: int = Field(ge=100, le=2_000_000, description="Montant en FCFA")
+    heure: int = Field(ge=0, le=23)
+    jour_semaine: int = Field(ge=0, le=6, description="0 = lundi, 6 = dimanche")
+    periode: Periode
+    region: Region
+    anciennete_wallet: int = Field(ge=0, le=20_000, description="Âge du wallet, en jours")
+    nb_tx_24h: int = Field(ge=0, le=1_000, description="Transferts du même wallet sur les dernières 24 h")
+    nouveau_beneficiaire: bool
+
+
+class Contribution(BaseModel):
+    variable: str
+    contribution: float  # positive : pousse vers la fraude ; négative : vers la normale
+
+
+class PredictionOut(BaseModel):
+    score: float
+    decision: Literal["bloquer", "accepter"]
+    seuil: float
+    model_version: str
+    contributions: list[Contribution]

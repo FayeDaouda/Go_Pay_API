@@ -4,13 +4,14 @@ import os
 from collections.abc import Callable
 from typing import Annotated, Any
 
-from fastapi import Depends, Header
+from fastapi import Depends, Header, Request
 from fastapi.security import OAuth2PasswordBearer
 
 from gopay.change import ClientChange
-from gopay.errors import AccesRefuse, NonAuthentifie
+from gopay.errors import AccesRefuse, NonAuthentifie, ServiceIndisponible
 from gopay.fraude.client import ClientFraude
 from gopay.idempotence import StockIdempotence
+from gopay.ml import ModeleFraude
 from gopay.models import Utilisateur, Wallet
 from gopay.repository import MemoireRepository
 from gopay.securite import creer_comptes_demo, decoder
@@ -117,3 +118,15 @@ def get_envoyeur() -> EnvoyeurWebhooks:
 
 
 Envoyeur = Annotated[EnvoyeurWebhooks, Depends(get_envoyeur)]
+
+
+# ---------- TD5 : le modèle et les jobs ----------
+def get_modele(request: Request) -> ModeleFraude:
+    """Le modèle chargé par lifespan. S'il manque, les routes de prédiction répondent 503."""
+    modele: ModeleFraude | None = getattr(request.app.state, "modele", None)
+    if modele is None:
+        raise ServiceIndisponible("Le modèle de fraude n'est pas chargé : lancez entrainer.py, puis redémarrez l'API.")
+    return modele
+
+
+Modele = Annotated[ModeleFraude, Depends(get_modele)]
