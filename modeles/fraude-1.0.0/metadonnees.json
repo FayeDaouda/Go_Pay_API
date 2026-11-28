@@ -1,0 +1,30 @@
+{
+  "version": "1.0.0",
+  "entraine_le": "2026-11-28T16:28:23+00:00",
+  "variables": [
+    "montant",
+    "heure",
+    "jour_semaine",
+    "anciennete_wallet",
+    "nb_tx_24h",
+    "nouveau_beneficiaire",
+    "periode",
+    "region"
+  ],
+  "seuil": 0.8,
+  "metriques_test": {
+    "pr_auc": 0.525,
+    "rappel_au_seuil": 0.0625,
+    "precision_au_seuil": 0.8889
+  },
+  "metriques_regle_montant": {
+    "pr_auc": 0.0392,
+    "rappel_au_seuil": 0.2188,
+    "precision_au_seuil": 0.0881
+  },
+  "donnees": {
+    "fichier": "data/transactions_fetes.csv",
+    "train": "mois 1 à 9",
+    "test": "mois 10 à 12"
+  }
+}
